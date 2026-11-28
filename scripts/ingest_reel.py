@@ -192,6 +192,7 @@ def update_master_catalog_entry(s3, summary_entry: dict):
             except Exception:
                 catalog_list = []
 
+    is_new_item = not any(r.get("id") == summary_entry["id"] for r in catalog_list)
     catalog_list = [r for r in catalog_list if r.get("id") != summary_entry["id"]]
     catalog_list.insert(0, summary_entry)
     catalog_list.sort(key=lambda r: r.get("created_at", ""), reverse=True)
@@ -204,6 +205,34 @@ def update_master_catalog_entry(s3, summary_entry: dict):
             ContentType="application/json"
         )
         print("   ✅ data/reels.json updated on R2!")
+
+        # Auto-add newly ingested item to Cloud Trip Board (data/trip_board.json)
+        if is_new_item:
+            try:
+                board = []
+                try:
+                    tb_res = s3.get_object(Bucket=R2_BUCKET, Key="data/trip_board.json")
+                    board = json.loads(tb_res["Body"].read().decode())
+                    if not isinstance(board, list):
+                        board = []
+                except Exception:
+                    board = []
+
+                if summary_entry["id"] not in board:
+                    board.insert(0, summary_entry["id"])
+                    s3.put_object(
+                        Bucket=R2_BUCKET,
+                        Key="data/trip_board.json",
+                        Body=json.dumps(board, indent=2).encode(),
+                        ContentType="application/json"
+                    )
+                    local_tb = APP_DIR / "data" / "trip_board.json"
+                    local_tb.parent.mkdir(parents=True, exist_ok=True)
+                    with open(local_tb, "w") as f:
+                        json.dump(board, f, indent=2)
+                    print(f"   ✅ Auto-added '{summary_entry['id']}' to Trip Board!")
+            except Exception as e:
+                print(f"   ⚠️ Could not auto-add to Trip Board: {e}")
 
     local_cat = APP_DIR / "data" / "reels.json"
     local_cat.parent.mkdir(parents=True, exist_ok=True)
@@ -674,23 +703,9 @@ def main():
             upload_to_r2(s3, lp, rk)
             print(f"   [{idx:02d}/{total_files}] ☁️ Synced to R2: {rk}")
 
-        # Update Master Catalog on R2
-        print("⏳ Step 5/5: Updating Master Catalog (data/reels.json) on R2...")
-        catalog_list = []
-        try:
-            res = s3.get_object(Bucket=R2_BUCKET, Key="data/reels.json")
-            catalog_list = json.loads(res["Body"].read().decode())
-        except Exception:
-            local_cat = APP_DIR / "data" / "reels.json"
-            if local_cat.exists():
-                try:
-                    with open(local_cat) as f:
-                        catalog_list = json.load(f)
-                except Exception:
-                    catalog_list = []
-
-        catalog_list = [r for r in catalog_list if r.get("id") != reel_id]
-        catalog_list.insert(0, {
+        # Update Master Catalog on R2 & auto-add new reel to Trip Board
+        print("⏳ Step 5/5: Updating Master Catalog & Trip Board on R2...")
+        update_master_catalog_entry(s3, {
             "id": reel_id,
             "type": "reel",
             "shortcode": shortcode,
@@ -710,22 +725,6 @@ def main():
             "size_mb": size_mb,
             "created_at": now_iso
         })
-        catalog_list.sort(key=lambda r: r.get("created_at", ""), reverse=True)
-
-        # Upload updated catalog to R2
-        s3.put_object(
-            Bucket=R2_BUCKET,
-            Key="data/reels.json",
-            Body=json.dumps(catalog_list, indent=2).encode(),
-            ContentType="application/json"
-        )
-        print("   ✅ data/reels.json updated on R2!")
-
-        # Also update local reels.json for git sync
-        local_cat = APP_DIR / "data" / "reels.json"
-        local_cat.parent.mkdir(parents=True, exist_ok=True)
-        with open(local_cat, "w") as f:
-            json.dump(catalog_list, f, indent=2)
 
     # Optional Cleanups
     if args.clean:
