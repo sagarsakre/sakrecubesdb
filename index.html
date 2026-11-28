@@ -5518,7 +5518,11 @@
       reels.forEach(reel => {
         const card = document.createElement('div');
         card.className = 'trip-grid-card';
-        card.onclick = () => jumpToFeedReel(reel.id);
+        card.onclick = () => {
+          previousTabBeforeDetail = 'grid';
+          pauseAllFeedVideos();
+          openReel(reel);
+        };
 
         const thumbUrl = resolveMediaUrl(reel.thumbnail || `data/reels/${reel.id}/thumbnail.jpg`);
         const totalShots = reel.total_shots || 0;
