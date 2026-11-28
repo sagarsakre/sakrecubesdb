@@ -5,6 +5,25 @@ From `v7.0` onward, releases follow `major.minor` versioning.
 
 ---
 
+## [v7.5] — 2026-11-28
+### Added
+- **Collection Progress & Direct Ticking (`index.html`):**
+  - Added a sticky **Collection Progress** banner (`0 / N Done (0%)`) and direct checkmark ticking inside Collections, with bidirectional sync to source Reels/Carousels and R2 (`data/checks.json`).
+  - Added **`done/total | pct%`** (e.g. `2/10 | 20%`) badges on Collection cover thumbnails.
+  - Added **`✓ Done`** bulk-completion button in the selection bar and grayed-out completed state (`✓` badge) on `3xN` Grid tiles.
+- **Hide / Unhide Shots & Photos (`data/hidden.json`):**
+  - Added open-eye (`visibility`) / crossed-eye (`visibility_off`) buttons on shots/photos to move unneeded items into a collapsible **Hidden Items** accordion at the bottom, synced to R2 (`data/hidden.json`).
+  - Updated Detail, Feed (`1/10 | 10% Done`), Feed carousel slides, and Grid progress counts to exclude hidden items.
+- **Auto-Add to Trip Board (`scripts/ingest_reel.py`):**
+  - Newly ingested reels, carousels, and photos automatically prepend to `data/trip_board.json` on R2.
+
+### Fixed
+- **Collection Cover Thumbnails:** Used the actual first saved photo/clip in a collection as its cover thumbnail instead of the parent reel's cover.
+- **Manage Library (`manage.html`):** Replaced the broken `▶ Video` button on carousels with `📸 Photo` and rendered image slides properly in the partial-delete grid.
+- **3xN Grid Navigation:** Tapping any card in the 3xN Grid now opens its Detail/Checklist view directly instead of jumping to the Feed tab.
+
+---
+
 ## [v7.4] — 2026-11-28
 ### Added
 - **Contextual `1xN` / `3xN` Grid Toggle & Bulk Selection (`index.html`):**
