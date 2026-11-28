@@ -5237,7 +5237,7 @@
         const progressHtml = `<span class="reel-tick-progress ${progressClass}" data-reel-progress="${reel.id}" onclick="openSplitScenesFromFeed('${reel.id}')">${checkedCount}/${visibleTotal} | ${progressPct}% Done</span>`;
 
         if (isCarousel) {
-          const photosLabel = totalShots === 1 ? '1 Photo' : `${totalShots} Photos`;
+          const photosLabel = visibleTotal === 1 ? '1 Photo' : `${visibleTotal} Photos`;
 
           item.innerHTML = `
             <div class="feed-carousel-track">
@@ -5246,13 +5246,11 @@
               </div>
             </div>
 
-            ${totalShots > 1 ? `
-              <button class="feed-carousel-arrow prev hidden" title="Previous photo">‹</button>
-              <button class="feed-carousel-arrow next" title="Next photo">›</button>
-            ` : ''}
+            <button class="feed-carousel-arrow prev hidden" title="Previous photo">‹</button>
+            <button class="feed-carousel-arrow next ${visibleTotal <= 1 ? 'hidden' : ''}" title="Next photo">›</button>
 
             <div class="reel-feed-top-controls">
-              ${totalShots > 1 ? `<span class="feed-carousel-counter">1 / ${totalShots}</span>` : ''}
+              <span class="feed-carousel-counter" style="${visibleTotal <= 1 ? 'display:none;' : ''}">1 / ${visibleTotal}</span>
               <button class="reel-control-btn" onclick="openReelFeedOptions('${reel.id}', event)" title="Options">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                   <circle cx="12" cy="5" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="12" cy="19" r="2"></circle>
@@ -5261,14 +5259,14 @@
             </div>
 
             <div class="reel-overlay-bottom">
-              ${totalShots > 1 ? `<div class="feed-carousel-dots"></div>` : ''}
+              <div class="feed-carousel-dots" style="${visibleTotal <= 1 ? 'display:none;' : ''}"></div>
               <div class="reel-creator-row">
                 <div class="reel-creator-avatar">@</div>
                 <span class="reel-creator-name">${creatorHandle}</span>
                 ${viewsBadgeHtml}
                 ${likesBadgeHtml}
                 <div class="reel-scenes-stack">
-                  <span class="reel-photos-pill" onclick="openSplitScenesFromFeed('${reel.id}')">
+                  <span class="reel-photos-pill" data-reel-pill="${reel.id}" onclick="openSplitScenesFromFeed('${reel.id}')">
                     📸 ${photosLabel}
                   </span>
                   ${progressHtml}
@@ -5324,8 +5322,8 @@
               ${viewsBadgeHtml}
               ${likesBadgeHtml}
               <div class="reel-scenes-stack">
-                <span class="reel-scenes-pill" onclick="openSplitScenesFromFeed('${reel.id}')">
-                  ✂️ ${totalShots} ${totalShots === 1 ? 'Scene' : 'Scenes'}
+                <span class="reel-scenes-pill" data-reel-pill="${reel.id}" onclick="openSplitScenesFromFeed('${reel.id}')">
+                  ✂️ ${visibleTotal} ${visibleTotal === 1 ? 'Scene' : 'Scenes'}
                 </span>
                 ${progressHtml}
               </div>
@@ -5371,8 +5369,35 @@
         const res = await fetch(resolveMediaUrl(reel.reel_json));
         if (!res.ok) return;
         const fullData = await res.json();
-        const slides = fullData.shots || [];
-        if (slides.length === 0) return;
+        const hiddenSet = new Set(getHiddenShots(reel.id).map(String));
+        const allSlides = fullData.shots || [];
+        const slides = allSlides.filter(s => !hiddenSet.has(String(s.id)));
+
+        const dotsWrap = item.querySelector('.feed-carousel-dots');
+        const counterEl = item.querySelector('.feed-carousel-counter');
+        const prevBtn = item.querySelector('.feed-carousel-arrow.prev');
+        const nextBtn = item.querySelector('.feed-carousel-arrow.next');
+        const pillEl = item.querySelector('.reel-photos-pill');
+        const total = slides.length;
+
+        if (pillEl) {
+          pillEl.textContent = `📸 ${total === 1 ? '1 Photo' : `${total} Photos`}`;
+        }
+        if (counterEl) {
+          counterEl.style.display = total > 1 ? '' : 'none';
+          counterEl.textContent = `1 / ${total}`;
+        }
+        if (dotsWrap) {
+          dotsWrap.style.display = total > 1 ? 'flex' : 'none';
+          dotsWrap.innerHTML = '';
+        }
+        if (prevBtn) prevBtn.classList.add('hidden');
+        if (nextBtn) nextBtn.classList.toggle('hidden', total <= 1);
+
+        if (total === 0) {
+          track.innerHTML = `<div class="feed-carousel-slide" style="color: var(--text-muted); font-size: 13px;">All photos hidden</div>`;
+          return;
+        }
 
         const basePath = reel.reel_json.substring(0, reel.reel_json.lastIndexOf('/') + 1);
         track.innerHTML = '';
@@ -5410,11 +5435,8 @@
         });
 
         // Setup dots, counter, and arrows
-        const dotsWrap = item.querySelector('.feed-carousel-dots');
-        const counterEl = item.querySelector('.feed-carousel-counter');
-        const prevBtn = item.querySelector('.feed-carousel-arrow.prev');
-        const nextBtn = item.querySelector('.feed-carousel-arrow.next');
-        const total = slides.length;
+        item.dataset.activeSlide = '0';
+        track.scrollLeft = 0;
 
         if (dotsWrap && total > 1) {
           const maxDots = Math.min(total, 12);
@@ -6141,6 +6163,21 @@
       setHiddenShots(currentReel.id, updated);
       renderShots(currentReel);
       updateProgress();
+
+      // Also sync Feed pill/carousel slides immediately
+      const feedCard = document.querySelector(`.reel-feed-item[data-reel-id="${currentReel.id}"]`);
+      if (feedCard) {
+        if (feedCard.dataset.isCarousel === 'true') {
+          const summary = masterCatalog.find(r => r.id === currentReel.id) || currentReel;
+          hydrateFeedCarouselSlides(feedCard, summary);
+        } else {
+          const pillEl = feedCard.querySelector(`[data-reel-pill="${currentReel.id}"]`);
+          const rawTotal = currentReel.total_shots || (currentReel.shots ? currentReel.shots.length : 0);
+          const { visibleTotal } = getReelVisibleProgress(currentReel.id, rawTotal);
+          if (pillEl) pillEl.textContent = `✂️ ${visibleTotal} ${visibleTotal === 1 ? 'Scene' : 'Scenes'}`;
+        }
+      }
+
       showToast(isHidden ? 'Item unhidden' : 'Item moved to Hidden');
     }
 
