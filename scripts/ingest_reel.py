@@ -241,7 +241,8 @@ def update_master_catalog_entry(s3, summary_entry: dict):
 
 
 def ingest_carousel_post(item_ig: dict, shortcode: str, reel_id: str, title: str, subtitle: str,
-                         full_caption: str, like_count: int, view_count: int, clean_local: bool):
+                         full_caption: str, like_count: int, view_count: int, clean_local: bool,
+                         skip_r2: bool = False):
     carousel_media = item_ig.get("carousel_media") or []
     if not carousel_media and item_ig.get("media_type") == 1:
         carousel_media = [item_ig]
@@ -325,32 +326,35 @@ def ingest_carousel_post(item_ig: dict, shortcode: str, reel_id: str, title: str
         json.dump(reel_data, f, indent=2)
     files_to_upload.append((reel_json_path, f"data/reels/{reel_id}/reel.json"))
 
-    s3 = get_s3_client()
-    if s3:
-        print("⏳ Uploading carousel assets to Cloudflare R2 CDN...")
-        for i, (lp, rk) in enumerate(files_to_upload, 1):
-            upload_to_r2(s3, lp, rk)
-            print(f"   [{i:02d}/{len(files_to_upload)}] ☁️ Synced to R2: {rk}")
+    if skip_r2:
+        print("⏭️ Skipping Cloudflare R2 upload & Master Catalog update (--skip-r2).")
+    else:
+        s3 = get_s3_client()
+        if s3:
+            print("⏳ Uploading carousel assets to Cloudflare R2 CDN...")
+            for i, (lp, rk) in enumerate(files_to_upload, 1):
+                upload_to_r2(s3, lp, rk)
+                print(f"   [{i:02d}/{len(files_to_upload)}] ☁️ Synced to R2: {rk}")
 
-    summary_entry = {
-        "id": reel_id,
-        "type": post_type,
-        "shortcode": shortcode,
-        "instagram_url": instagram_url,
-        "title": title,
-        "subtitle": subtitle,
-        "caption": full_caption or title,
-        "views": view_count,
-        "view_count": view_count,
-        "like_count": like_count,
-        "thumbnail": f"data/reels/{reel_id}/thumbnail.jpg",
-        "reel_json": f"data/reels/{reel_id}/reel.json",
-        "total_shots": len(shots),
-        "total_bytes": total_bytes,
-        "size_mb": size_mb,
-        "created_at": now_iso
-    }
-    update_master_catalog_entry(s3, summary_entry)
+        summary_entry = {
+            "id": reel_id,
+            "type": post_type,
+            "shortcode": shortcode,
+            "instagram_url": instagram_url,
+            "title": title,
+            "subtitle": subtitle,
+            "caption": full_caption or title,
+            "views": view_count,
+            "view_count": view_count,
+            "like_count": like_count,
+            "thumbnail": f"data/reels/{reel_id}/thumbnail.jpg",
+            "reel_json": f"data/reels/{reel_id}/reel.json",
+            "total_shots": len(shots),
+            "total_bytes": total_bytes,
+            "size_mb": size_mb,
+            "created_at": now_iso
+        }
+        update_master_catalog_entry(s3, summary_entry)
 
     if clean_local:
         for lp, _ in files_to_upload:
@@ -380,6 +384,7 @@ def main():
     parser.add_argument("--resolution", type=int, default=640, help="Output clip max dimension (e.g. 640, 480, default 640)")
     parser.add_argument("--clean", action="store_true", help="Delete local output clips after uploading to R2")
     parser.add_argument("--delete-source", action="store_true", help="Delete the source video after processing")
+    parser.add_argument("--skip-r2", action="store_true", help="Skip uploading assets and catalog updates to Cloudflare R2 (and local catalog)")
     args = parser.parse_args()
 
     input_target = args.input
@@ -426,7 +431,7 @@ def main():
                 like_count = int(item_ig.get("like_count") or 0)
                 view_count = int(item_ig.get("play_count") or item_ig.get("ig_play_count") or item_ig.get("view_count") or 0)
 
-                ingest_carousel_post(item_ig, ig_sc, reel_id, title, subtitle, full_caption, like_count, view_count, args.clean)
+                ingest_carousel_post(item_ig, ig_sc, reel_id, title, subtitle, full_caption, like_count, view_count, args.clean, args.skip_r2)
                 return
 
         print("⏳ Step 0/5: Downloading video via yt-dlp...")
@@ -686,45 +691,47 @@ def main():
         json.dump(reel_data, f, indent=2)
 
     # 5. Upload to Cloudflare R2
-    print("⏳ Step 4/5: Uploading assets to Cloudflare R2 CDN...")
-    s3 = get_s3_client()
-    if s3:
-        files_to_upload = [
-            (thumb_path, f"data/reels/{reel_id}/thumbnail.jpg"),
-            (video_out, f"data/reels/{reel_id}/video.mp4"),
-            (reel_json_path, f"data/reels/{reel_id}/reel.json")
-        ]
-        for shot in shots:
-            clip_p = output_dir / shot["clip"]
-            files_to_upload.append((clip_p, f"data/reels/{reel_id}/{shot['clip']}"))
+    if args.skip_r2:
+        print("⏭️ Step 4/5 & 5/5: Skipping Cloudflare R2 upload and Master Catalog update (--skip-r2).")
+    else:
+        print("⏳ Step 4/5: Uploading assets to Cloudflare R2 CDN...")
+        s3 = get_s3_client()
+        if s3:
+            files_to_upload = [
+                (thumb_path, f"data/reels/{reel_id}/thumbnail.jpg"),
+                (video_out, f"data/reels/{reel_id}/video.mp4"),
+                (reel_json_path, f"data/reels/{reel_id}/reel.json")
+            ]
+            for shot in shots:
+                clip_p = output_dir / shot["clip"]
+                files_to_upload.append((clip_p, f"data/reels/{reel_id}/{shot['clip']}"))
 
-        total_files = len(files_to_upload)
-        for idx, (lp, rk) in enumerate(files_to_upload, 1):
-            upload_to_r2(s3, lp, rk)
-            print(f"   [{idx:02d}/{total_files}] ☁️ Synced to R2: {rk}")
+            total_files = len(files_to_upload)
+            for idx, (lp, rk) in enumerate(files_to_upload, 1):
+                upload_to_r2(s3, lp, rk)
+                print(f"   [{idx:02d}/{total_files}] ☁️ Synced to R2: {rk}")
 
-        # Update Master Catalog on R2 & auto-add new reel to Trip Board
-        print("⏳ Step 5/5: Updating Master Catalog & Trip Board on R2...")
-        update_master_catalog_entry(s3, {
-            "id": reel_id,
-            "type": "reel",
-            "shortcode": shortcode,
-            "instagram_url": instagram_url,
-            "title": title,
-            "subtitle": subtitle,
-            "caption": full_caption or title,
-            "views": view_count,
-            "view_count": view_count,
-            "like_count": like_count,
-            "resolution": f"{target_resolution}p",
-            "thumbnail": f"data/reels/{reel_id}/thumbnail.jpg",
-            "video": f"data/reels/{reel_id}/video.mp4",
-            "reel_json": f"data/reels/{reel_id}/reel.json",
-            "total_shots": len(shots),
-            "total_bytes": total_bytes,
-            "size_mb": size_mb,
-            "created_at": now_iso
-        })
+            print("⏳ Step 5/5: Updating Master Catalog & Trip Board on R2...")
+            update_master_catalog_entry(s3, {
+                "id": reel_id,
+                "type": "reel",
+                "shortcode": shortcode,
+                "instagram_url": instagram_url,
+                "title": title,
+                "subtitle": subtitle,
+                "caption": full_caption or title,
+                "views": view_count,
+                "view_count": view_count,
+                "like_count": like_count,
+                "resolution": f"{target_resolution}p",
+                "thumbnail": f"data/reels/{reel_id}/thumbnail.jpg",
+                "video": f"data/reels/{reel_id}/video.mp4",
+                "reel_json": f"data/reels/{reel_id}/reel.json",
+                "total_shots": len(shots),
+                "total_bytes": total_bytes,
+                "size_mb": size_mb,
+                "created_at": now_iso
+            })
 
     # Optional Cleanups
     if args.clean:
@@ -735,12 +742,11 @@ def main():
         print("   Done.")
 
     if args.delete_source or downloaded_temp_video:
-        if downloaded_temp_video or args.delete_source:
-            print(f"🗑️ Deleting temporary downloaded video: {video_path}")
-            try:
-                os.remove(video_path)
-            except Exception:
-                pass
+        print(f"🗑️ Deleting temporary downloaded video: {video_path}")
+        try:
+            os.remove(video_path)
+        except Exception:
+            pass
 
     result = {
         "status": "success",
