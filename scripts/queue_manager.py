@@ -16,8 +16,19 @@ import urllib.request
 import urllib.parse
 import html
 import re
+import platform
+import socket
 from pathlib import Path
 from datetime import datetime, timezone
+
+try:
+    import boto3
+    from botocore.config import Config
+    from botocore.exceptions import ClientError
+except ImportError:
+    boto3 = None
+    Config = None
+    ClientError = Exception
 
 APP_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = APP_DIR / "data" / "queue.db"
@@ -212,6 +223,436 @@ def enqueue(url: str, chat_id: str = None):
         "position": position
     }
 
+
+# ============================================================================
+# DISTRIBUTED R2 QUEUE & ATOMIC LOCKING (If-None-Match: *)
+# ============================================================================
+R2_ENDPOINT = os.environ.get("R2_ENDPOINT", "")
+R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "")
+R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "")
+R2_BUCKET = os.environ.get("R2_BUCKET", "sakrecubesdb-assets")
+
+QUEUE_INDEX_KEY = "data/ingest_queue.json"
+QUEUE_JOBS_PREFIX = "data/queue/jobs/"
+QUEUE_LOCKS_PREFIX = "data/queue/locks/"
+QUEUE_WORKERS_PREFIX = "data/queue/workers/"
+LEASE_SECONDS = 600  # 10 min lease per job
+
+
+def get_r2_s3():
+    if not (boto3 and R2_ENDPOINT and R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY):
+        return None
+    return boto3.client(
+        "s3",
+        endpoint_url=R2_ENDPOINT,
+        aws_access_key_id=R2_ACCESS_KEY_ID,
+        aws_secret_access_key=R2_SECRET_ACCESS_KEY,
+        config=Config(signature_version="s3v4", max_pool_connections=10),
+        region_name="auto"
+    )
+
+
+def get_default_worker_identity():
+    sys_name = platform.system().lower()
+    role = "laptop" if sys_name == "darwin" else "pi"
+    host = socket.gethostname().split(".")[0].lower()
+    clean_host = re.sub(r"[^a-z0-9_-]+", "-", host).strip("-") or role
+    return clean_host, role
+
+
+def r2_get_json(s3, key: str, default=None):
+    try:
+        res = s3.get_object(Bucket=R2_BUCKET, Key=key)
+        return json.loads(res["Body"].read().decode("utf-8"))
+    except Exception:
+        return default
+
+
+def r2_put_json(s3, key: str, obj):
+    s3.put_object(
+        Bucket=R2_BUCKET,
+        Key=key,
+        Body=json.dumps(obj, indent=2).encode("utf-8"),
+        ContentType="application/json"
+    )
+
+
+def update_worker_heartbeat(s3, worker_id: str, worker_role: str, busy: bool = False):
+    if not s3:
+        return
+    now_ts = time.time()
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    payload = {
+        "id": worker_id,
+        "role": worker_role,
+        "busy": busy,
+        "last_seen": now_ts,
+        "last_seen_iso": now_iso
+    }
+    try:
+        r2_put_json(s3, f"{QUEUE_WORKERS_PREFIX}{worker_id}.json", payload)
+    except Exception as e:
+        print(f"[R2 Heartbeat] warn: {e}", file=sys.stderr, flush=True)
+
+
+def has_active_laptop(s3) -> bool:
+    if not s3:
+        return False
+    now_ts = time.time()
+    try:
+        resp = s3.list_objects_v2(Bucket=R2_BUCKET, Prefix=QUEUE_WORKERS_PREFIX)
+        for obj in resp.get("Contents", []):
+            w = r2_get_json(s3, obj["Key"])
+            if w and w.get("role") == "laptop":
+                if (now_ts - float(w.get("last_seen", 0))) < 45:
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def sync_queue_index(s3, updated_job: dict = None):
+    """Rebuild/update data/ingest_queue.json (recent 50 jobs) for fast PWA reads."""
+    if not s3:
+        return
+    try:
+        index_list = r2_get_json(s3, QUEUE_INDEX_KEY, [])
+        if not isinstance(index_list, list):
+            index_list = []
+
+        if updated_job:
+            summary = {
+                "id": updated_job["id"],
+                "url": updated_job.get("url", ""),
+                "shortcode": updated_job.get("shortcode", ""),
+                "title": updated_job.get("title") or updated_job.get("reel_label") or updated_job.get("shortcode", ""),
+                "source": updated_job.get("source", "portal"),
+                "target": updated_job.get("target", "auto"),
+                "status": updated_job.get("status", "queued"),
+                "step": updated_job.get("step", "Queued"),
+                "progress_pct": updated_job.get("progress_pct", 0),
+                "worker": updated_job.get("worker"),
+                "worker_role": updated_job.get("worker_role"),
+                "size": updated_job.get("size", ""),
+                "shots_count": updated_job.get("shots_count", ""),
+                "type": updated_job.get("type", ""),
+                "error": updated_job.get("error", ""),
+                "log_tail": updated_job.get("log_tail", []),
+                "created_at": updated_job.get("created_at", ""),
+                "updated_at": updated_job.get("updated_at", "")
+            }
+            index_list = [j for j in index_list if j.get("id") != summary["id"]]
+            index_list.insert(0, summary)
+
+        index_list.sort(key=lambda j: j.get("created_at", ""), reverse=True)
+        index_list = index_list[:50]
+        r2_put_json(s3, QUEUE_INDEX_KEY, index_list)
+    except Exception as e:
+        print(f"[R2 Index] warn: {e}", file=sys.stderr, flush=True)
+
+
+def try_claim_r2_job(s3, job_id: str, worker_id: str, worker_role: str) -> bool:
+    """Atomically claim job_id using S3 Conditional Put (IfNoneMatch='*')."""
+    lock_key = f"{QUEUE_LOCKS_PREFIX}{job_id}.lock"
+    now_ts = time.time()
+    lock_body = json.dumps({
+        "worker": worker_id,
+        "role": worker_role,
+        "claimed_at": now_ts,
+        "lease_until": now_ts + LEASE_SECONDS
+    }).encode("utf-8")
+
+    try:
+        s3.put_object(
+            Bucket=R2_BUCKET,
+            Key=lock_key,
+            Body=lock_body,
+            ContentType="application/json",
+            IfNoneMatch="*"
+        )
+        return True
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code", "")
+        if code not in ("PreconditionFailed", "412", "ConditionalRequestConflict"):
+            print(f"[R2 Lock] Unexpected error for {job_id}: {e}", file=sys.stderr, flush=True)
+            return False
+
+        # Lock already exists: check if lease expired (crash/sleep recovery)
+        try:
+            head = s3.get_object(Bucket=R2_BUCKET, Key=lock_key)
+            etag = head.get("ETag")
+            existing_lock = json.loads(head["Body"].read().decode("utf-8"))
+            if float(existing_lock.get("lease_until", 0)) < now_ts:
+                s3.put_object(
+                    Bucket=R2_BUCKET,
+                    Key=lock_key,
+                    Body=lock_body,
+                    ContentType="application/json",
+                    IfMatch=etag
+                )
+                print(f"♻️ Reclaimed expired lock for {job_id} from {existing_lock.get('worker')}", flush=True)
+                return True
+        except Exception:
+            pass
+        return False
+
+
+def renew_r2_lock(s3, job_id: str, worker_id: str, worker_role: str):
+    lock_key = f"{QUEUE_LOCKS_PREFIX}{job_id}.lock"
+    now_ts = time.time()
+    try:
+        r2_put_json(s3, lock_key, {
+            "worker": worker_id,
+            "role": worker_role,
+            "claimed_at": now_ts,
+            "lease_until": now_ts + LEASE_SECONDS
+        })
+    except Exception:
+        pass
+
+
+def release_r2_lock(s3, job_id: str):
+    try:
+        s3.delete_object(Bucket=R2_BUCKET, Key=f"{QUEUE_LOCKS_PREFIX}{job_id}.lock")
+    except Exception:
+        pass
+
+
+def parse_ingest_progress(line: str, cur_step: str, cur_pct: int):
+    s = line.strip()
+    if "Step 0/5" in s:
+        return "Step 0/5: Downloading media...", 10
+    if "Step 1/5" in s:
+        return "Step 1/5: Detecting scene cuts...", 25
+    if "Step 2/5" in s:
+        return "Step 2/5: Optimizing video & thumbnail...", 45
+    if "Step 3/5" in s:
+        return "Step 3/5: Generating clips...", 60
+    if "Step 4/5" in s or "Uploading carousel assets" in s:
+        return "Step 4/5: Uploading to Cloudflare R2...", 80
+    if "Step 5/5" in s:
+        return "Step 5/5: Updating Master Catalog...", 92
+    if "Processing Carousel" in s or "Processing Photo" in s:
+        return "Downloading carousel slides...", 35
+    m_clip = re.search(r"\[(\d+)/(\d+)\]", s)
+    if m_clip and ("->" in s or "Synced to R2" in s or "Saved slide_" in s):
+        a, b = int(m_clip.group(1)), max(1, int(m_clip.group(2)))
+        base = 78 if "Synced to R2" in s else 58
+        span = 14 if "Synced to R2" in s else 18
+        pct = min(95, base + int((a / b) * span))
+        return f"{cur_step.split('(')[0].strip()} ({a}/{b})", pct
+    return cur_step, cur_pct
+
+
+def mirror_telegram_job_to_r2(res_obj: dict):
+    s3 = get_r2_s3()
+    if not s3 or not res_obj or res_obj.get("status") != "queued":
+        return
+    job_id = f"tg_{res_obj['job_id']}_{res_obj['shortcode']}"
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    job_doc = {
+        "id": job_id,
+        "sqlite_job_id": res_obj["job_id"],
+        "url": res_obj["url"],
+        "shortcode": res_obj["shortcode"],
+        "title": res_obj.get("reel_label") or res_obj["shortcode"],
+        "source": "telegram",
+        "target": "auto",
+        "status": "queued",
+        "step": "Queued (Telegram)",
+        "progress_pct": 0,
+        "log_tail": [],
+        "created_at": now_iso,
+        "updated_at": now_iso
+    }
+    try:
+        r2_put_json(s3, f"{QUEUE_JOBS_PREFIX}{job_id}.json", job_doc)
+        sync_queue_index(s3, job_doc)
+    except Exception as e:
+        print(f"[R2 Mirror] warn: {e}", file=sys.stderr, flush=True)
+
+
+def run_r2_job(s3, job_doc: dict, worker_id: str, worker_role: str):
+    job_id = job_doc["id"]
+    url = job_doc["url"]
+    clean_url = re.sub(r"\?.*$", "", url).rstrip("/") + "/"
+    shortcode = job_doc.get("shortcode", "")
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    job_doc["status"] = "processing"
+    job_doc["worker"] = worker_id
+    job_doc["worker_role"] = worker_role
+    job_doc["step"] = f"Claimed by {worker_id}..."
+    job_doc["progress_pct"] = 5
+    job_doc["updated_at"] = now_iso
+    r2_put_json(s3, f"{QUEUE_JOBS_PREFIX}{job_id}.json", job_doc)
+    sync_queue_index(s3, job_doc)
+    update_worker_heartbeat(s3, worker_id, worker_role, busy=True)
+
+    print(f"\n[Worker:{worker_id}] 🎬 Starting R2 Job {job_id}: {clean_url}", flush=True)
+    ingest_script = APP_DIR / "scripts" / "ingest_reel.py"
+    cmd = [sys.executable, str(ingest_script), clean_url, "--clean"]
+
+    log_lines = []
+    cur_step = "Starting ingestion..."
+    cur_pct = 5
+    last_push_ts = time.time()
+    last_lease_ts = time.time()
+
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        for raw_line in proc.stdout:
+            line = raw_line.rstrip("\n")
+            print(line, flush=True)
+            if line.strip():
+                log_lines.append(line.strip())
+                if len(log_lines) > 15:
+                    log_lines = log_lines[-15:]
+            cur_step, cur_pct = parse_ingest_progress(line, cur_step, cur_pct)
+
+            now_ts = time.time()
+            if (now_ts - last_push_ts) >= 2.5:
+                job_doc["step"] = cur_step
+                job_doc["progress_pct"] = cur_pct
+                job_doc["log_tail"] = log_lines
+                job_doc["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                r2_put_json(s3, f"{QUEUE_JOBS_PREFIX}{job_id}.json", job_doc)
+                sync_queue_index(s3, job_doc)
+                last_push_ts = now_ts
+
+            if (now_ts - last_lease_ts) >= 60:
+                renew_r2_lock(s3, job_id, worker_id, worker_role)
+                update_worker_heartbeat(s3, worker_id, worker_role, busy=True)
+                last_lease_ts = now_ts
+
+        rc = proc.wait()
+        finished_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        full_out = "\n".join(log_lines)
+
+        if rc == 0:
+            result_json = "{}"
+            start = full_out.find('{\n  "status": "success"')
+            if start == -1:
+                start = full_out.find('{"status": "success"')
+            if start != -1:
+                end = full_out.rfind("}") + 1
+                try:
+                    result_json = full_out[start:end]
+                except Exception:
+                    pass
+            try:
+                res_obj = json.loads(result_json)
+            except Exception:
+                res_obj = {}
+
+            job_doc["status"] = "completed"
+            job_doc["step"] = "Completed"
+            job_doc["progress_pct"] = 100
+            job_doc["title"] = res_obj.get("title") or job_doc.get("title") or shortcode
+            job_doc["size"] = res_obj.get("total_size", "")
+            job_doc["shots_count"] = res_obj.get("shots_count", "")
+            job_doc["type"] = res_obj.get("type", "reel")
+            job_doc["log_tail"] = log_lines
+            job_doc["updated_at"] = finished_iso
+            r2_put_json(s3, f"{QUEUE_JOBS_PREFIX}{job_id}.json", job_doc)
+            sync_queue_index(s3, job_doc)
+
+            # Update local SQLite if mirrored from Telegram
+            if job_doc.get("sqlite_job_id"):
+                try:
+                    conn = get_db()
+                    with conn:
+                        conn.execute(
+                            "UPDATE queue SET status='completed', finished_at=?, result=? WHERE id=?",
+                            (finished_iso, result_json, job_doc["sqlite_job_id"])
+                        )
+                    conn.close()
+                except Exception:
+                    pass
+
+            # Only send Telegram notification if submitted from Telegram (never for Portal!)
+            if job_doc.get("source") == "telegram":
+                post_type = job_doc["type"] or "reel"
+                unit_lbl = "photos" if post_type in ("carousel", "photo") else "shots"
+                msg_lines = [
+                    f"🟢 {post_type.title()} ingestion finished ({worker_id}).",
+                    f'{post_type.title()}: <a href="{clean_url}">{html.escape(str(job_doc["title"])[:70])}</a>',
+                    f"Link: {clean_url}"
+                ]
+                if job_doc["size"] and job_doc["shots_count"]:
+                    msg_lines.append(f"📦 Size: {job_doc['size']} ({job_doc['shots_count']} {unit_lbl})")
+                msg_lines.append("\n⚡ Available on your Trip Board & Library Manager!")
+                send_telegram("\n".join(msg_lines))
+
+            print(f"[Worker:{worker_id}] ✅ R2 Job {job_id} completed.", flush=True)
+        else:
+            err_tail = " | ".join(log_lines[-3:]) if log_lines else f"Exit code {rc}"
+            job_doc["status"] = "failed"
+            job_doc["step"] = "Failed"
+            job_doc["error"] = err_tail[:300]
+            job_doc["log_tail"] = log_lines
+            job_doc["updated_at"] = finished_iso
+            r2_put_json(s3, f"{QUEUE_JOBS_PREFIX}{job_id}.json", job_doc)
+            sync_queue_index(s3, job_doc)
+
+            if job_doc.get("sqlite_job_id"):
+                try:
+                    conn = get_db()
+                    with conn:
+                        conn.execute(
+                            "UPDATE queue SET status='failed', finished_at=?, error=? WHERE id=?",
+                            (finished_iso, err_tail[:300], job_doc["sqlite_job_id"])
+                        )
+                    conn.close()
+                except Exception:
+                    pass
+
+            if job_doc.get("source") == "telegram":
+                send_telegram(
+                    f"🔴 Reel ingestion failed ({worker_id}).\n"
+                    f"Link: {clean_url}\n"
+                    f"⚠️ Error: <code>{html.escape(err_tail[:200])}</code>"
+                )
+            print(f"[Worker:{worker_id}] ❌ R2 Job {job_id} failed.", flush=True)
+    finally:
+        release_r2_lock(s3, job_id)
+        update_worker_heartbeat(s3, worker_id, worker_role, busy=False)
+
+
+def process_one_r2_job(s3, worker_id: str, worker_role: str) -> bool:
+    if not s3:
+        return False
+    index_list = r2_get_json(s3, QUEUE_INDEX_KEY, [])
+    if not isinstance(index_list, list):
+        return False
+
+    queued_jobs = [j for j in index_list if j.get("status") == "queued"]
+    if not queued_jobs:
+        return False
+
+    # Process oldest queued job first (FIFO)
+    queued_jobs.sort(key=lambda j: j.get("created_at", ""))
+    laptop_online = has_active_laptop(s3) if worker_role == "pi" else False
+
+    for summary in queued_jobs:
+        target = summary.get("target", "auto")
+        if target == "laptop" and worker_role != "laptop":
+            continue
+        if target == "pi" and worker_role != "pi":
+            continue
+        if target == "auto" and worker_role == "pi" and laptop_online:
+            continue  # Let an active Laptop handle 'auto' jobs first
+
+        job_id = summary["id"]
+        if try_claim_r2_job(s3, job_id, worker_id, worker_role):
+            full_doc = r2_get_json(s3, f"{QUEUE_JOBS_PREFIX}{job_id}.json", summary)
+            if full_doc.get("status") != "queued":
+                release_r2_lock(s3, job_id)
+                continue
+            run_r2_job(s3, full_doc, worker_id, worker_role)
+            return True
+    return False
+
 def process_one_job():
     conn = get_db()
     with conn:
@@ -356,22 +797,41 @@ def process_one_job():
 
     return True
 
-def run_worker():
+def run_worker(worker_name: str = None, worker_role: str = None):
+    default_id, default_role = get_default_worker_identity()
+    worker_id = worker_name or default_id
+    role = worker_role or default_role
+    s3 = get_r2_s3()
+
     print("=" * 60, flush=True)
-    print("🚀 Sakrecubes Reel Ingestion Queue Worker started.", flush=True)
+    print(f"🚀 Sakrecubes Ingestion Worker started: {worker_id} (role={role})", flush=True)
     print(f"📁 Database: {DB_PATH}", flush=True)
+    print(f"☁️ R2 Queue: {'ENABLED' if s3 else 'DISABLED (SQLite only)'}", flush=True)
     print("=" * 60, flush=True)
-    # Recover any jobs interrupted mid-processing by a reboot/crash
+
+    # Recover any legacy local SQLite jobs interrupted mid-processing
     conn = get_db()
     with conn:
         cur = conn.execute("UPDATE queue SET status = 'pending', started_at = NULL WHERE status = 'processing'")
         if cur.rowcount > 0:
-            print(f"♻️ Reset {cur.rowcount} interrupted 'processing' job(s) back to 'pending'.", flush=True)
+            print(f"♻️ Reset {cur.rowcount} interrupted SQLite job(s) back to 'pending'.", flush=True)
     conn.close()
+
+    last_hb = 0.0
     while True:
-        had_work = process_one_job()
-        if not had_work:
-            time.sleep(2)
+        now_ts = time.time()
+        if s3 and (now_ts - last_hb) >= 20:
+            update_worker_heartbeat(s3, worker_id, role, busy=False)
+            last_hb = now_ts
+
+        had_r2_work = process_one_r2_job(s3, worker_id, role) if s3 else False
+        if had_r2_work:
+            continue
+
+        # Legacy local SQLite fallback (Pi local-only or offline jobs)
+        had_local_work = process_one_job() if role == "pi" else False
+        if not had_local_work:
+            time.sleep(8)
 
 def list_status():
     conn = get_db()
@@ -393,7 +853,9 @@ def main():
     p_enqueue.add_argument("--chat-id", help="Telegram chat ID for updates")
 
     # worker
-    subparsers.add_parser("worker", help="Run background queue processing daemon")
+    p_worker = subparsers.add_parser("worker", help="Run background queue processing daemon")
+    p_worker.add_argument("--worker-name", help="Unique worker name (defaults to hostname)")
+    p_worker.add_argument("--worker-role", choices=["laptop", "pi"], help="Worker priority role (laptop or pi)")
 
     # status
     subparsers.add_parser("status", help="Print recent queue status")
@@ -402,9 +864,10 @@ def main():
 
     if args.command == "enqueue":
         res = enqueue(args.url, args.chat_id)
+        mirror_telegram_job_to_r2(res)
         print(json.dumps(res))
     elif args.command == "worker":
-        run_worker()
+        run_worker(args.worker_name, args.worker_role)
     elif args.command == "status":
         list_status()
     else:

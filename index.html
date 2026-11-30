@@ -2010,6 +2010,152 @@
       background: var(--success);
     }
 
+    /* Ingestion Portal Modal & Job Cards */
+    .ingest-workers-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ingest-worker-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-muted);
+    }
+    .ingest-worker-pill.online {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .ingest-portal-form {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .ingest-url-input {
+      flex: 1;
+      min-width: 200px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: #fff;
+      font-size: 13px;
+      outline: none;
+    }
+    .ingest-url-input:focus { border-color: #38bdf8; }
+    .ingest-target-select {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 10px 10px;
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+    }
+    .ingest-feedback-msg {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 10px;
+      display: none;
+    }
+    .ingest-feedback-msg.error {
+      display: block;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+    }
+    .ingest-feedback-msg.ok {
+      display: block;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+    }
+    .ingest-job-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ingest-job-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .ingest-job-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #fff;
+      word-break: break-word;
+    }
+    .ingest-job-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ingest-status-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 10px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .ingest-status-badge.queued { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+    .ingest-status-badge.processing { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+    .ingest-status-badge.completed { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+    .ingest-status-badge.failed { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .ingest-progress-track {
+      height: 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .ingest-progress-fill {
+      height: 100%;
+      background: #38bdf8;
+      transition: width 0.25s ease;
+    }
+    .ingest-progress-fill.done { background: #10b981; }
+    .ingest-log-details summary {
+      font-size: 11px;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .ingest-log-pre {
+      margin-top: 6px;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+
     /* Global Trip Board Offline Sync Button (Header) */
     .board-sync-btn {
       position: relative;
@@ -2509,6 +2655,9 @@
 
       <!-- Right Header Actions -->
       <div class="header-right-actions">
+        <button class="board-sync-btn" id="board-ingest-btn" onclick="openIngestPortal()" title="Ingestion Portal">
+          <span class="material-symbols-rounded" style="font-size: 20px;">upload</span>
+        </button>
         <button class="board-sync-btn" id="board-sync-btn" onclick="openBoardSyncSheet()" title="Offline Trip Board Sync">
           <svg class="board-sync-ring" viewBox="0 0 36 36">
             <circle stroke="rgba(255,255,255,0.14)" stroke-width="2.5" fill="transparent" r="15" cx="18" cy="18"></circle>
@@ -2728,6 +2877,45 @@
     </div>
 
     <div class="library-content" id="library-items-list">
+      <!-- Injected via JavaScript -->
+    </div>
+  </div>
+
+  <!-- Ingestion Portal Modal -->
+  <div class="library-modal" id="ingest-portal-modal">
+    <div class="library-header">
+      <div class="library-title-row">
+        <div class="library-title">
+          <span>☁️ Ingestion Portal</span>
+          <span id="ingest-count-badge" style="font-size: 12px; color: var(--text-muted); font-weight: 500;">(Recent 50)</span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button class="btn btn-secondary" title="Refresh" aria-label="Refresh" style="width: 36px; height: 36px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;" onclick="refreshIngestPortalData()">
+            <span class="material-symbols-rounded" style="font-size: 20px;">refresh</span>
+          </button>
+          <button class="btn btn-secondary" title="Close" aria-label="Close" style="width: 36px; height: 36px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;" onclick="closeIngestPortal()">
+            <span class="material-symbols-rounded" style="font-size: 20px;">check</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ingest-workers-bar" id="ingest-workers-bar">
+        <span class="ingest-worker-pill">Checking workers...</span>
+      </div>
+
+      <div class="ingest-portal-form">
+        <input type="url" id="ingest-url-input" class="ingest-url-input" placeholder="Paste Instagram Reel, Carousel, or Photo URL..." onkeydown="if(event.key==='Enter') submitPortalIngest()">
+        <select id="ingest-target-select" class="ingest-target-select" title="Worker target">
+          <option value="auto">Auto (Laptop First)</option>
+          <option value="laptop">Laptop Only</option>
+          <option value="pi">Pi Only</option>
+        </select>
+        <button class="btn-import-submit" id="btn-submit-ingest" onclick="submitPortalIngest()">Queue</button>
+      </div>
+      <div class="ingest-feedback-msg" id="ingest-feedback-msg"></div>
+    </div>
+
+    <div class="library-content" id="ingest-jobs-list">
       <!-- Injected via JavaScript -->
     </div>
   </div>
@@ -7008,6 +7196,277 @@
       document.addEventListener('click', unlock, { capture: true, once: true });
     }
     initIOSMediaUnlock();
+
+    /* ========================================================================
+       INGESTION PORTAL (R2 QUEUE + DUPLICATE GUARD + LIVE WORKER LOGS)
+       ======================================================================== */
+    let ingestPollTimer = null;
+    let ingestJobsCache = [];
+    let lastCompletedJobIds = new Set();
+
+    function extractShortcodeFromUrl(url) {
+      const m = (url || '').match(/\/(?:reel|reels|p)\/([A-Za-z0-9_-]+)/);
+      return m ? m[1] : '';
+    }
+
+    function openIngestPortal() {
+      const modal = document.getElementById('ingest-portal-modal');
+      const fb = document.getElementById('ingest-feedback-msg');
+      if (fb) { fb.className = 'ingest-feedback-msg'; fb.textContent = ''; }
+      if (modal) modal.classList.add('active');
+      refreshIngestPortalData();
+      if (ingestPollTimer) clearInterval(ingestPollTimer);
+      ingestPollTimer = setInterval(refreshIngestPortalData, 3000);
+    }
+
+    function closeIngestPortal() {
+      const modal = document.getElementById('ingest-portal-modal');
+      if (modal) modal.classList.remove('active');
+      if (ingestPollTimer) {
+        clearInterval(ingestPollTimer);
+        ingestPollTimer = null;
+      }
+    }
+
+    async function refreshIngestPortalData() {
+      try {
+        const res = await fetch(resolveMediaUrl('data/ingest_queue.json') + '?t=' + Date.now(), { cache: 'no-store' });
+        if (res.ok) {
+          const jobs = await res.json();
+          if (Array.isArray(jobs)) {
+            const newlyCompleted = jobs.some(j => j.status === 'completed' && !lastCompletedJobIds.has(j.id));
+            if (lastCompletedJobIds.size > 0 && newlyCompleted) {
+              loadMasterCatalog();
+            }
+            lastCompletedJobIds = new Set(jobs.filter(j => j.status === 'completed').map(j => j.id));
+            ingestJobsCache = jobs.slice(0, 50);
+            renderIngestJobsList(ingestJobsCache);
+          }
+        }
+      } catch (e) {
+        console.warn('Portal queue fetch error:', e);
+      }
+      refreshIngestWorkersStatus();
+    }
+
+    async function refreshIngestWorkersStatus() {
+      const bar = document.getElementById('ingest-workers-bar');
+      if (!bar) return;
+      try {
+        const client = await getR2Client();
+        if (!client) return;
+        const listRes = await client.fetch(`${R2_ENDPOINT}/${R2_BUCKET}/?list-type=2&prefix=data/queue/workers/`);
+        if (!listRes.ok) return;
+        const xml = await listRes.text();
+        const keys = [...xml.matchAll(/<Key>(.*?)<\/Key>/g)].map(m => m[1]);
+        const nowSec = Date.now() / 1000;
+        const workers = [];
+        for (const k of keys) {
+          try {
+            const wr = await fetch(resolveMediaUrl(k) + '?t=' + Date.now(), { cache: 'no-store' });
+            if (wr.ok) workers.push(await wr.json());
+          } catch (e) {}
+        }
+        if (workers.length === 0) {
+          bar.innerHTML = `<span class="ingest-worker-pill">No active workers registered yet</span>`;
+          return;
+        }
+        workers.sort((a, b) => (a.role === 'laptop' ? -1 : 1));
+        bar.innerHTML = workers.map(w => {
+          const isOnline = (nowSec - Number(w.last_seen || 0)) < 45;
+          const icon = w.role === 'laptop' ? '💻' : '🍓';
+          const stateText = isOnline ? (w.busy ? 'Busy' : 'Online') : 'Asleep/Offline';
+          return `<span class="ingest-worker-pill ${isOnline ? 'online' : ''}">${icon} ${w.id}: ${stateText}</span>`;
+        }).join('');
+      } catch (e) {
+        console.warn('Worker status fetch warn:', e);
+      }
+    }
+
+    function renderIngestJobsList(jobs) {
+      const container = document.getElementById('ingest-jobs-list');
+      const badge = document.getElementById('ingest-count-badge');
+      if (badge) badge.textContent = `(${jobs.length} recent)`;
+      if (!container) return;
+
+      if (!jobs || jobs.length === 0) {
+        container.innerHTML = `
+          <div style="text-align: center; padding: 48px 20px; color: var(--text-muted);">
+            <div style="font-size: 36px; margin-bottom: 10px;">☁️</div>
+            <p style="font-size: 13px;">No recent ingestion jobs yet. Paste an Instagram link above to queue it!</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = jobs.map(job => {
+        const srcBadge = job.source === 'telegram' ? '✈️ Telegram' : '🌐 Portal';
+        const workerBadge = job.worker ? `${job.worker_role === 'laptop' ? '💻' : '🍓'} ${job.worker}` : `🎯 ${job.target || 'auto'}`;
+        const pct = Number(job.progress_pct || 0);
+        const isDone = job.status === 'completed';
+        const isActive = job.status === 'queued' || job.status === 'processing';
+        const timeStr = job.created_at ? new Date(job.created_at).toLocaleString() : '';
+        const logText = (job.log_tail && job.log_tail.length > 0) ? job.log_tail.join('\n') : '';
+        const metaExtra = [
+          job.size ? `📦 ${job.size}` : '',
+          job.shots_count ? `${job.shots_count} items` : ''
+        ].filter(Boolean).join(' • ');
+
+        return `
+          <div class="ingest-job-card">
+            <div class="ingest-job-top">
+              <div style="min-width: 0; flex: 1;">
+                <div class="ingest-job-title">${job.title || job.shortcode || job.url}</div>
+                <div class="ingest-job-meta">
+                  <span>${srcBadge}</span>
+                  <span>• ${workerBadge}</span>
+                  ${metaExtra ? `<span>• ${metaExtra}</span>` : ''}
+                  ${timeStr ? `<span>• ${timeStr}</span>` : ''}
+                </div>
+              </div>
+              <span class="ingest-status-badge ${job.status}">${(job.status || 'queued').toUpperCase()}</span>
+            </div>
+
+            <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #cbd5e1;">
+              <span>${job.step || 'Queued'}</span>
+              ${isActive ? `<span>${pct}%</span>` : ''}
+            </div>
+            ${(isActive || isDone) ? `
+              <div class="ingest-progress-track">
+                <div class="ingest-progress-fill ${isDone ? 'done' : ''}" style="width: ${isDone ? 100 : pct}%;"></div>
+              </div>
+            ` : ''}
+
+            ${job.error ? `<div style="font-size: 11px; color: #fca5a5;">⚠️ ${job.error}</div>` : ''}
+
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+              ${logText ? `
+                <details class="ingest-log-details" style="flex: 1;">
+                  <summary>View logs</summary>
+                  <pre class="ingest-log-pre">${logText.replace(/</g, '&lt;')}</pre>
+                </details>
+              ` : '<span style="flex:1;"></span>'}
+              ${job.status === 'failed' ? `
+                <button class="btn btn-secondary" style="padding: 4px 10px; font-size: 11px; border-radius: 8px;" onclick="retryPortalJob('${job.id}')">↻ Retry</button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function setIngestFeedback(msg, isError = false) {
+      const fb = document.getElementById('ingest-feedback-msg');
+      if (!fb) return;
+      fb.textContent = msg;
+      fb.className = `ingest-feedback-msg ${isError ? 'error' : 'ok'}`;
+    }
+
+    async function submitPortalIngest(overrideUrl = null, overrideTarget = null) {
+      const input = document.getElementById('ingest-url-input');
+      const targetSel = document.getElementById('ingest-target-select');
+      const btn = document.getElementById('btn-submit-ingest');
+      const rawUrl = (overrideUrl || (input ? input.value : '')).trim();
+      const target = overrideTarget || (targetSel ? targetSel.value : 'auto');
+
+      if (!rawUrl || !rawUrl.includes('instagram.com')) {
+        setIngestFeedback('Please paste a valid Instagram Reel, Carousel, or Photo URL.', true);
+        return;
+      }
+
+      const shortcode = extractShortcodeFromUrl(rawUrl);
+      if (!shortcode) {
+        setIngestFeedback('Could not find reel/post shortcode in URL.', true);
+        return;
+      }
+      const cleanUrl = rawUrl.split('?')[0].replace(/\/+$/, '') + '/';
+
+      if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+      try {
+        // 1. Check live Master Catalog (data/reels.json) for duplicate
+        let liveCatalog = masterCatalog;
+        try {
+          const catRes = await fetch(resolveMediaUrl('data/reels.json') + '?t=' + Date.now(), { cache: 'no-store' });
+          if (catRes.ok) liveCatalog = await catRes.json();
+        } catch (e) {}
+
+        const existsInLib = (liveCatalog || []).some(r =>
+          (r.shortcode && r.shortcode.toLowerCase() === shortcode.toLowerCase()) ||
+          (r.id && r.id.toLowerCase().endsWith('-' + shortcode.toLowerCase()))
+        );
+        if (existsInLib) {
+          setIngestFeedback(`Already exists in your library (${shortcode}). Skipping!`, true);
+          return;
+        }
+
+        // 2. Check active queue (data/ingest_queue.json) for duplicate
+        let queueList = ingestJobsCache;
+        try {
+          const qRes = await fetch(resolveMediaUrl('data/ingest_queue.json') + '?t=' + Date.now(), { cache: 'no-store' });
+          if (qRes.ok) queueList = await qRes.json();
+        } catch (e) {}
+
+        const inQueue = (queueList || []).find(j =>
+          j.shortcode && j.shortcode.toLowerCase() === shortcode.toLowerCase() &&
+          (j.status === 'queued' || j.status === 'processing')
+        );
+        if (inQueue) {
+          setIngestFeedback(`Already in queue (${inQueue.status}) for ${shortcode}.`, true);
+          return;
+        }
+
+        const client = await getR2Client();
+        if (!client) {
+          setIngestFeedback('R2 client unavailable. Check network connection.', true);
+          return;
+        }
+
+        const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+        const jobId = `portal_${Date.now()}_${shortcode}`;
+        const jobDoc = {
+          id: jobId,
+          url: cleanUrl,
+          shortcode,
+          title: `Instagram ${shortcode}`,
+          source: 'portal',
+          target,
+          status: 'queued',
+          step: 'Queued (waiting for worker)',
+          progress_pct: 0,
+          log_tail: [],
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+
+        await client.fetch(`${R2_ENDPOINT}/${R2_BUCKET}/data/queue/jobs/${jobId}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(jobDoc, null, 2)
+        });
+
+        const updatedIndex = [jobDoc, ...(queueList || []).filter(j => j.id !== jobId)].slice(0, 50);
+        await client.fetch(`${R2_ENDPOINT}/${R2_BUCKET}/data/ingest_queue.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedIndex, null, 2)
+        });
+
+        if (input && !overrideUrl) input.value = '';
+        setIngestFeedback(`Queued ${shortcode} (${target})!`, false);
+        ingestJobsCache = updatedIndex;
+        renderIngestJobsList(ingestJobsCache);
+      } catch (err) {
+        setIngestFeedback('Failed to queue: ' + err.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Queue'; }
+      }
+    }
+
+    function retryPortalJob(jobId) {
+      const job = ingestJobsCache.find(j => j.id === jobId);
+      if (!job) return;
+      submitPortalIngest(job.url, job.target || 'auto');
+    }
 
     loadMasterCatalog();
 
