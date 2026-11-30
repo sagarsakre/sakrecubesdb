@@ -361,6 +361,13 @@ def run_worker():
     print("🚀 Sakrecubes Reel Ingestion Queue Worker started.", flush=True)
     print(f"📁 Database: {DB_PATH}", flush=True)
     print("=" * 60, flush=True)
+    # Recover any jobs interrupted mid-processing by a reboot/crash
+    conn = get_db()
+    with conn:
+        cur = conn.execute("UPDATE queue SET status = 'pending', started_at = NULL WHERE status = 'processing'")
+        if cur.rowcount > 0:
+            print(f"♻️ Reset {cur.rowcount} interrupted 'processing' job(s) back to 'pending'.", flush=True)
+    conn.close()
     while True:
         had_work = process_one_job()
         if not had_work:

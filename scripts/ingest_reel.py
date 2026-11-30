@@ -162,9 +162,36 @@ def download_binary_url(url: str, dest: Path):
         f.write(resp.read())
 
 
+def get_stream_codecs(video_path: Path):
+    """Return (video_codec, audio_codec_or_none) using ffprobe."""
+    try:
+        out = subprocess.check_output([
+            "ffprobe", "-v", "error",
+            "-show_entries", "stream=codec_type,codec_name",
+            "-of", "json", str(video_path)
+        ], stderr=subprocess.DEVNULL).decode("utf-8")
+        streams = json.loads(out).get("streams", [])
+        v_codec = next((s.get("codec_name") for s in streams if s.get("codec_type") == "video"), "")
+        a_codec = next((s.get("codec_name") for s in streams if s.get("codec_type") == "audio"), None)
+        return (v_codec or "").lower(), (a_codec or "").lower() if a_codec else None
+    except Exception:
+        return "", None
+
+
 def transcode_h264_aac(src_path: Path, dst_path: Path):
+    v_codec, a_codec = get_stream_codecs(src_path)
+    if v_codec == "h264" and (a_codec is None or a_codec == "aac"):
+        # Fast remux with +faststart when already iOS-compatible H.264+AAC
+        cmd = [
+            "ffmpeg", "-y", "-i", str(src_path),
+            "-c", "copy", "-movflags", "+faststart",
+            str(dst_path)
+        ]
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        return
+
     cmd = [
-        "ffmpeg", "-y", "-i", str(src_path),
+        "ffmpeg", "-y", "-threads", "2", "-i", str(src_path),
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "-preset", "fast", "-crf", "22",
         "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
@@ -612,15 +639,7 @@ def main():
 
     # Save full video as iOS Safari compatible H.264 (yuv420p) + AAC with +faststart
     video_out = output_dir / "video.mp4"
-    cmd_transcode = [
-        "ffmpeg", "-y", "-i", str(video_path),
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
-        "-preset", "fast", "-crf", "22",
-        "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
-        "-movflags", "+faststart",
-        str(video_out)
-    ]
-    subprocess.run(cmd_transcode, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    transcode_h264_aac(Path(video_path), video_out)
 
     # 3. Export looping MP4 clips (CRF 23, +faststart, -an)
     target_resolution = args.resolution
@@ -633,7 +652,7 @@ def main():
         clip_out = output_dir / clip_filename
 
         cmd_clip = [
-            "ffmpeg", "-y",
+            "ffmpeg", "-y", "-threads", "2",
             "-ss", f"{start:.6f}",
             "-t", f"{dur:.6f}",
             "-i", str(video_path),
@@ -643,7 +662,7 @@ def main():
             "-profile:v", "high",
             "-level", "4.1",
             "-crf", "23",
-            "-preset", "medium",
+            "-preset", "fast",
             "-movflags", "+faststart",
             "-an",
             str(clip_out)
