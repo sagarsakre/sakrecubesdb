@@ -2905,11 +2905,6 @@
 
       <div class="ingest-portal-form">
         <input type="url" id="ingest-url-input" class="ingest-url-input" placeholder="Paste Instagram Reel, Carousel, or Photo URL..." onkeydown="if(event.key==='Enter') submitPortalIngest()">
-        <select id="ingest-target-select" class="ingest-target-select" title="Worker target">
-          <option value="auto">Auto (Laptop First)</option>
-          <option value="laptop">Laptop Only</option>
-          <option value="pi">Pi Only</option>
-        </select>
         <button class="btn-import-submit" id="btn-submit-ingest" onclick="submitPortalIngest()">Queue</button>
       </div>
       <div class="ingest-feedback-msg" id="ingest-feedback-msg"></div>
@@ -7364,10 +7359,9 @@
 
     async function submitPortalIngest(overrideUrl = null, overrideTarget = null) {
       const input = document.getElementById('ingest-url-input');
-      const targetSel = document.getElementById('ingest-target-select');
       const btn = document.getElementById('btn-submit-ingest');
       const rawUrl = (overrideUrl || (input ? input.value : '')).trim();
-      const target = overrideTarget || (targetSel ? targetSel.value : 'auto');
+      const target = overrideTarget || 'auto';
 
       if (!rawUrl || !rawUrl.includes('instagram.com')) {
         setIngestFeedback('Please paste a valid Instagram Reel, Carousel, or Photo URL.', true);

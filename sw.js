@@ -1,5 +1,5 @@
-const CACHE_NAME = 'reelshot-shell-v31';
-const MEDIA_CACHE = 'reelshot-media-v31';
+const CACHE_NAME = 'reelshot-shell-v32';
+const MEDIA_CACHE = 'reelshot-media-v32';
 
 const SHELL_ASSETS = [
   './',
