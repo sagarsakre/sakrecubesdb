@@ -5,6 +5,19 @@ From `v7.0` onward, releases follow `major.minor` versioning.
 
 ---
 
+## [v7.6] — 2026-12-01
+### Added
+- **Non-Destructive Shot Trimmer (`manage.html`):** Added shot trimming support with R2 sync and `--skip-r2` flag in `ingest_reel.py`.
+
+### Fixed & Optimized
+- **Raspberry Pi Low-RAM Ingestion (`scripts/ingest_reel.py` & `scripts/queue_manager.py`):**
+  - Added `ffprobe` codec check (`get_stream_codecs()`) so reels already in `h264` + `aac` remux instantly (`-c copy -movflags +faststart`) without CPU-heavy re-encoding.
+  - Capped `ffmpeg` transcoding to `-threads 2 -preset fast` to prevent OOM/brownout reboots on the Pi.
+  - Auto-recovers any interrupted `processing` jobs back to `pending` on worker startup.
+- **Pi Cleanup:** Removed `camera-live` and `tailscale` services from the Raspberry Pi to free RAM and CPU.
+
+---
+
 ## [v7.5] — 2026-11-28
 ### Added
 - **Collection Progress & Direct Ticking (`index.html`):**
