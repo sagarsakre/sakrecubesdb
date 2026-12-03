@@ -7295,7 +7295,7 @@
       }
 
       container.innerHTML = jobs.map(job => {
-        const srcBadge = job.source === 'telegram' ? '✈️ Telegram' : '🌐 Portal';
+        const srcBadge = job.source === 'telegram' ? '✈️ Telegram' : (job.source === 'extension' ? '🧩 Extension' : '🌐 Portal');
         const workerBadge = job.worker ? `${job.worker_role === 'laptop' ? '💻' : '🍓'} ${job.worker}` : `🎯 ${job.target || 'auto'}`;
         const pct = Number(job.progress_pct || 0);
         const isDone = job.status === 'completed';

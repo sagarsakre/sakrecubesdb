@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SakreCubes — Add to Library</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1b2434;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --red: #f87171;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 340px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      padding: 14px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .brand img {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+    }
+    .open-pwa {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .open-pwa:hover { text-decoration: underline; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .detected-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .shortcode-pill {
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .url-preview {
+      font-size: 12px;
+      color: var(--text);
+      word-break: break-all;
+      background: var(--surface-2);
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .url-input {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      outline: none;
+      margin-bottom: 10px;
+    }
+    .url-input:focus { border-color: var(--accent); }
+
+    .btn-primary {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #fff;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn-primary:hover:not(:disabled) { opacity: 0.92; }
+    .btn-primary:active:not(:disabled) { transform: scale(0.99); }
+    .btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-primary.done {
+      background: linear-gradient(135deg, #10b981, #059669);
+    }
+
+    .feedback {
+      margin-top: 8px;
+      font-size: 12px;
+      line-height: 1.4;
+      min-height: 16px;
+    }
+    .feedback.ok { color: var(--green); }
+    .feedback.err { color: var(--red); }
+    .feedback.warn { color: var(--amber); }
+
+    .queue-header {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .queue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 190px;
+      overflow-y: auto;
+    }
+    .queue-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .queue-item-title {
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .queue-item-step {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .badge {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .badge.queued { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+    .badge.processing { background: rgba(56, 189, 248, 0.2); color: var(--accent); }
+    .badge.completed { background: rgba(16, 185, 129, 0.2); color: var(--green); }
+    .badge.failed { background: rgba(248, 113, 113, 0.2); color: var(--red); }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="SakreCubes">
+      <span>SakreCubes</span>
+    </div>
+    <a class="open-pwa" href="https://sagarsakre.github.io/sakrecubesdb/" target="_blank" rel="noreferrer">Open Library ↗</a>
+  </div>
+
+  <div class="card">
+    <div class="detected-label">
+      <span id="detect-status">Checking active tab...</span>
+      <span id="shortcode-pill" class="shortcode-pill" style="display:none;"></span>
+    </div>
+
+    <div id="url-preview" class="url-preview" style="display:none;"></div>
+    <input id="manual-url" class="url-input" type="url" placeholder="Paste Instagram Reel / Carousel / Post URL..." style="display:none;">
+
+    <button id="add-btn" class="btn-primary" disabled>Add to Library</button>
+    <div id="feedback" class="feedback"></div>
+  </div>
+
+  <div class="card" style="margin-bottom:0;">
+    <div class="queue-header">
+      <span>Recent Queue</span>
+      <span id="queue-count"></span>
+    </div>
+    <div id="queue-list" class="queue-list">
+      <div style="color:var(--muted); font-size:12px;">Loading queue...</div>
+    </div>
+  </div>
+
+  <script src="r2_client.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
