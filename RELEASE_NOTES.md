@@ -5,6 +5,21 @@ From `v7.0` onward, releases follow `major.minor` versioning.
 
 ---
 
+## [v7.7] — 2026-12-04
+### Added
+- **PWA Ingestion Portal (`index.html`):**
+  - Added an upload icon button next to the Trip Board checkmark icon opening the Ingestion Portal modal with live worker heartbeats, duplicate checking against `data/reels.json` and `data/ingest_queue.json`, and recent 50 job logs/progress.
+- **Distributed Mac + Pi Workers (`scripts/r2_worker.py` & `scripts/setup_mac_worker.sh`):**
+  - Added race-free `If-None-Match: *` atomic job locking on R2 so multiple laptops and the Raspberry Pi can share the queue safely (`auto` laptop-first scheduling).
+  - Added one-command Mac worker setup (`scripts/setup_mac_worker.sh`).
+- **Chrome Extension (`chrome-extension/`):**
+  - Added a zero-dependency Manifest V3 Chrome extension with Web Crypto AWS SigV4 signing to queue the currently open Instagram Reel, Carousel, or Post in one click (`🧩 Extension` badge in the portal).
+
+### Fixed
+- **Carousel Downloads (`scripts/ingest_reel.py`):** Updated `fetch_instagram_media_info()` to query `www.instagram.com/api/v1/media/{pk}/info/` with a desktop `User-Agent` first so Chrome cookies work reliably for Instagram carousels.
+
+---
+
 ## [v7.6] — 2026-12-01
 ### Added
 - **Non-Destructive Shot Trimmer (`manage.html`):** Added shot trimming support with R2 sync and `--skip-r2` flag in `ingest_reel.py`.
