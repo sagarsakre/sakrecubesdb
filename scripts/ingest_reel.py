@@ -118,16 +118,30 @@ def fetch_instagram_media_info(shortcode: str, ytdlp_bin: str = "yt-dlp"):
     def _query():
         if not cookie_file.exists():
             return None
-        cmd = [
-            "curl", "-s", "-b", str(cookie_file),
-            "-H", "User-Agent: Instagram 278.0.0.19.115 Android",
-            "-H", "X-IG-App-ID: 936619743392459",
-            f"https://i.instagram.com/api/v1/media/{pk}/info/"
+        endpoints = [
+            (
+                f"https://www.instagram.com/api/v1/media/{pk}/info/",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            ),
+            (
+                f"https://i.instagram.com/api/v1/media/{pk}/info/",
+                "Instagram 278.0.0.19.115 Android"
+            ),
         ]
-        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8")
-        data = json.loads(out)
-        if data.get("status") == "ok" and data.get("items"):
-            return data["items"][0]
+        for url_ep, ua in endpoints:
+            try:
+                cmd = [
+                    "curl", "-s", "-b", str(cookie_file),
+                    "-H", f"User-Agent: {ua}",
+                    "-H", "X-IG-App-ID: 936619743392459",
+                    url_ep
+                ]
+                out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8")
+                data = json.loads(out)
+                if data.get("status") == "ok" and data.get("items"):
+                    return data["items"][0]
+            except Exception:
+                continue
         return None
 
     try:
@@ -521,22 +535,10 @@ def main():
         # Attempt to fetch exact play_count directly from Instagram API if missing
         if view_count == 0 and shortcode:
             try:
-                cookie_file = get_ig_cookie_file()
-                if cookie_file.exists():
-                    pk = shortcode_to_pk(shortcode)
-                    cmd_ig = [
-                        'curl', '-s',
-                        '-b', str(cookie_file),
-                        '-H', 'User-Agent: Instagram 278.0.0.19.115 Android',
-                        '-H', 'X-IG-App-ID: 936619743392459',
-                        f'https://i.instagram.com/api/v1/media/{pk}/info/'
-                    ]
-                    out_ig = subprocess.check_output(cmd_ig, stderr=subprocess.DEVNULL).decode('utf-8')
-                    data_ig = json.loads(out_ig)
-                    item_ig = data_ig.get('items', [{}])[0]
-                    view_count = int(item_ig.get('play_count') or item_ig.get('ig_play_count') or item_ig.get('view_count') or 0)
-                    if like_count == 0:
-                        like_count = int(item_ig.get('like_count') or 0)
+                item_ig = fetch_instagram_media_info(shortcode, ytdlp_bin) or {}
+                view_count = int(item_ig.get('play_count') or item_ig.get('ig_play_count') or item_ig.get('view_count') or 0)
+                if like_count == 0:
+                    like_count = int(item_ig.get('like_count') or 0)
             except Exception:
                 pass
 
